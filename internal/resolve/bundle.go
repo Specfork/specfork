@@ -36,10 +36,20 @@ type loaded struct {
 var (
 	globalRefRe = regexp.MustCompile("`(@[a-z0-9-]+/[a-z0-9-]+)(?::([A-Z][A-Z0-9]*-[0-9]+))?`")
 	idLinkRe    = regexp.MustCompile(`\[([A-Z][A-Z0-9]*-[0-9]+)\]\(([^)\s#]+\.md)\)`)
+	mdLinkRe    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s#]+)(#[^)]*)?\)`)
 )
+
+const notInBundle = " (not in this bundle)"
 
 // Build fetches every selected spec and writes the bundle in memory.
 func Build(sel *Selection, f source.Fetcher) (*Bundle, error) {
+	return BuildAreas(sel, f, nil)
+}
+
+// BuildAreas is Build keeping only the root's areas in want plus those they
+// need (CAT-6, CAT-7); nil or empty keeps everything. An unknown area is a
+// *spec.UnknownAreasError.
+func BuildAreas(sel *Selection, f source.Fetcher, want []string) (*Bundle, error) {
 	specs := map[string]*loaded{}
 	for _, n := range sel.Order {
 		l := &loaded{node: n, files: map[string][]byte{}, ids: map[string]string{}}
@@ -58,22 +68,72 @@ func Build(sel *Selection, f source.Fetcher) (*Bundle, error) {
 		specs[n.Name] = l
 	}
 
+	root := sel.Order[len(sel.Order)-1]
+	var parts *areaParts
+	if len(want) > 0 {
+		var areas []spec.Area
+		for _, p := range root.Snapshot.Files {
+			areas = append(areas, spec.ParseArea(p, specs[root.Name].files[p]))
+		}
+		keep, err := spec.SelectAreas(areas, want)
+		if err != nil {
+			return nil, err
+		}
+		parts = &areaParts{want: want, omitted: map[string]bool{}}
+		for _, a := range areas {
+			if keep[a.File] {
+				parts.included = append(parts.included, a)
+			} else {
+				parts.omitted[a.File] = true
+				parts.left = append(parts.left, a)
+			}
+		}
+	}
+
 	effective, err := overrides(sel, specs)
 	if err != nil {
 		return nil, err
 	}
 
 	b := &Bundle{Files: map[string][]byte{}}
-	b.add("BUNDLE.md", bundleMD(sel, effective))
+	b.add("BUNDLE.md", bundleMD(sel, effective, parts))
 	for _, n := range sel.Order {
 		l := specs[n.Name]
 		paths := append([]string{"README.md"}, n.Snapshot.Files...)
 		for _, p := range paths {
+			if n == root && parts != nil && parts.omitted[p] {
+				continue
+			}
 			out := rewrite(string(l.files[p]), n.Name, p, specs, effective)
+			if n == root && parts != nil {
+				out = dropOmittedLinks(out, p, parts.omitted)
+			}
 			b.add(path.Join(Dir(n.Name), p), []byte(out))
 		}
 	}
 	return b, nil
+}
+
+// areaParts is the root's area selection.
+type areaParts struct {
+	want           []string
+	included, left []spec.Area
+	omitted        map[string]bool // repo-relative files left out
+}
+
+// dropOmittedLinks turns links from root file p to omitted files into plain
+// text (CAT-7). It runs after rewrite, so ID links already carry global IDs.
+func dropOmittedLinks(content, p string, omitted map[string]bool) string {
+	return mdLinkRe.ReplaceAllStringFunc(content, func(m string) string {
+		sm := mdLinkRe.FindStringSubmatch(m)
+		if strings.Contains(sm[2], "://") {
+			return m
+		}
+		if omitted[path.Clean(path.Join(path.Dir(p), sm[2]))] {
+			return sm[1] + notInBundle
+		}
+		return m
+	})
 }
 
 func (b *Bundle) add(p string, content []byte) {
@@ -193,7 +253,7 @@ func rewrite(content, name, p string, specs map[string]*loaded, eff map[string]o
 	return strings.Join(lines, "\n")
 }
 
-func bundleMD(sel *Selection, eff map[string]override) []byte {
+func bundleMD(sel *Selection, eff map[string]override, parts *areaParts) []byte {
 	var b strings.Builder
 	root := sel.Order[len(sel.Order)-1]
 	fmt.Fprintf(&b, "# Bundle: %s@%s\n\n", root.Name, root.Version)
@@ -227,10 +287,30 @@ func bundleMD(sel *Selection, eff map[string]override) []byte {
 			fmt.Fprintf(&b, "- `%s` by %s: %s\n", k, eff[k].by, eff[k].value)
 		}
 	}
+	if parts != nil {
+		fmt.Fprintf(&b, "\n## Areas of %s\n\n", root.Name)
+		fmt.Fprintf(&b, "This bundle holds only part of %s (areas `%s`). Build the included areas; text marked `(not in this bundle)` refers to areas left out.\n\n", root.Name, strings.Join(parts.want, ","))
+		b.WriteString("| Area | Prefix | Kind | In this bundle |\n|---|---|---|---|\n")
+		for _, list := range [][]spec.Area{parts.included, parts.left} {
+			for _, a := range list {
+				kind, in := spec.KindCore, "yes"
+				if !a.IsCore() {
+					kind = a.Kind
+				}
+				if parts.omitted[a.File] {
+					in = "no, omitted"
+				}
+				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", a.File, a.Prefix, kind, in)
+			}
+		}
+	}
 	b.WriteString("\n## Files\n\n")
 	for _, n := range sel.Order {
 		fmt.Fprintf(&b, "- %s: `%s/README.md`", n.Name, Dir(n.Name))
 		for _, f := range n.Snapshot.Files {
+			if n == root && parts != nil && parts.omitted[f] {
+				continue
+			}
 			fmt.Fprintf(&b, ", `%s/%s`", Dir(n.Name), f)
 		}
 		b.WriteString("\n")

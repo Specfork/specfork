@@ -117,11 +117,15 @@ type Area struct {
 	Rows   []Row
 	Header bool
 	Raw    string
+	Kind   string   // "core", "module" or "" (core); CAT-5
+	Needs  []string // prefixes of areas this one needs; CAT-5
 }
 
 var (
 	statusRe = regexp.MustCompile(`\*\*Status:\*\*\s*([^·*\n]+)`)
 	prefixRe = regexp.MustCompile(`\*\*Prefix:\*\*\s*([A-Z][A-Z0-9]*)`)
+	kindRe   = regexp.MustCompile(`\*\*Kind:\*\*\s*([^·*\s]+)`)
+	needsRe  = regexp.MustCompile(`\*\*Needs:\*\*\s*([^·*\n]+)`)
 )
 
 // SplitRow splits a Markdown table row on unescaped pipes, trimming cells.
@@ -164,6 +168,16 @@ func ParseArea(file string, content []byte) Area {
 		}
 		if m := prefixRe.FindStringSubmatch(l); m != nil && a.Prefix == "" {
 			a.Prefix = m[1]
+		}
+		if m := kindRe.FindStringSubmatch(l); m != nil && a.Kind == "" {
+			a.Kind = m[1]
+		}
+		if m := needsRe.FindStringSubmatch(l); m != nil && a.Needs == nil {
+			for _, p := range strings.Split(m[1], ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					a.Needs = append(a.Needs, p)
+				}
+			}
 		}
 		cells := SplitRow(l)
 		if len(cells) == 3 && cells[0] == "ID" && cells[1] == "Requirement" && cells[2] == "Verified by" {

@@ -152,6 +152,9 @@ func Lint(r Repo) []Issue {
 			}
 		}
 	}
+	for _, i := range lintAreaKinds(r.Areas) {
+		add(i.File, i.Line, i.Rule, i.Message, i.Warning)
+	}
 	return out
 }
 

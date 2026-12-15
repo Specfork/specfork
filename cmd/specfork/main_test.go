@@ -128,6 +128,30 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+// CAT-6
+func TestResolveAreasFlag(t *testing.T) {
+	a, out, errOut := newApp(t)
+	dir := t.TempDir()
+	wd, _ := os.Getwd()
+	os.Chdir(dir)
+	defer os.Chdir(wd)
+	if code := a.run([]string{"resolve", "--areas", "SLT", "@specfork/scheduling"}); code != exitOK {
+		t.Fatalf("exit %d: %s %s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "specfork-bundle/specfork/scheduling/specs/slots.md")); err != nil {
+		t.Error("selected area missing")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "specfork-bundle/specfork/scheduling/specs/payments.md")); err == nil {
+		t.Error("unselected area written")
+	}
+	if code := a.run([]string{"resolve", "--areas", "SLT,NOPE", "@specfork/scheduling"}); code != exitUsage {
+		t.Fatalf("unknown area: exit %d", code)
+	}
+	if !strings.Contains(errOut.String(), "unknown area(s): NOPE") {
+		t.Errorf("stderr: %s", errOut)
+	}
+}
+
 // CLI-4
 func TestLint(t *testing.T) {
 	a, out, _ := newApp(t)
