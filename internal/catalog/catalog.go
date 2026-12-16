@@ -1,5 +1,5 @@
-// Package catalog checks the planned list of category specs and their drafts
-// (CAT).
+// Package catalog checks the planned list of commercial-app specs and their
+// batch drafts (CAT).
 package catalog
 
 import (
@@ -16,130 +16,103 @@ import (
 	"github.com/specfork/specfork/internal/spec"
 )
 
-// Planned size of the list, reserve excluded (CAT-1).
-const (
-	MinEntries = 12
-	MaxEntries = 18
-)
-
-// App is one open-source app a category spec is built from.
-type App struct {
-	Name    string
-	License string // as written in the list, e.g. "AGPL-3.0, without `ee/`"
-}
+// Size is the number of ranked entries the list must have (CAT-1).
+const Size = 100
 
 // Entry is one row of catalog/list.md.
 type Entry struct {
-	Order       int
-	Name        string
-	Published   bool // the Name cell links to the published spec (CAT-10)
-	Group       string
-	Inspired    []string
-	Apps        []App
-	Generalizes string // existing spec name, or ""
-	Reserve     bool
+	Rank         int
+	Name         string
+	Published    bool // the Name cell links to the published spec (CAT-10)
+	Category     string
+	Brands       []string
+	Does         string
+	Alternatives string
+	Reserve      bool
+	Line         int
+}
+
+// Batch is one line of the list's Batches section.
+type Batch struct {
+	N, From, To int
+	Names       []string
 	Line        int
 }
 
 // List is catalog/list.md parsed.
 type List struct {
 	Entries []Entry
+	Batches []Batch
 }
 
 var (
 	nameRe    = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 	linkRe    = regexp.MustCompile(`^\[([^\]]+)\]\([^)]+\)$`)
-	generalRe = regexp.MustCompile("^`(@specfork/[a-z0-9-]+)`")
+	batchRe   = regexp.MustCompile(`^(\d+)\. Ranks (\d+)–(\d+): (.+)$`)
 	inspireRe = regexp.MustCompile(`^Inspired by apps like (.+)\.$`)
 )
 
-// ParseList reads the list (CAT-1). Rows sit in tables under "## <group>";
+// ParseList reads the list (CAT-1). Rows sit in tables under "## <category>";
 // "## Reserve" holds spares.
 func ParseList(b []byte) (List, error) {
 	var l List
-	group := ""
+	section := ""
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if strings.HasPrefix(line, "## ") {
-			group = strings.TrimPrefix(line, "## ")
+			section = strings.TrimPrefix(line, "## ")
+			continue
+		}
+		if section == "Batches" {
+			if m := batchRe.FindStringSubmatch(line); m != nil {
+				bn, _ := strconv.Atoi(m[1])
+				from, _ := strconv.Atoi(m[2])
+				to, _ := strconv.Atoi(m[3])
+				l.Batches = append(l.Batches, Batch{N: bn, From: from, To: to, Names: strings.Split(m[4], ", "), Line: n})
+			}
 			continue
 		}
 		cells := spec.SplitRow(line)
-		if len(cells) != 5 || cells[0] == "Order" || strings.HasPrefix(cells[0], "-") {
+		if len(cells) != 5 || cells[0] == "Rank" || strings.HasPrefix(cells[0], "-") {
 			continue
 		}
-		order, err := strconv.Atoi(cells[0])
+		rank, err := strconv.Atoi(cells[0])
 		if err != nil {
-			return l, fmt.Errorf("line %d: order %q is not a number", n, cells[0])
+			return l, fmt.Errorf("line %d: rank %q is not a number", n, cells[0])
 		}
-		e := Entry{Order: order, Name: cells[1], Group: group, Reserve: group == "Reserve", Line: n}
+		e := Entry{Rank: rank, Name: cells[1], Category: section, Does: cells[3], Alternatives: cells[4], Reserve: section == "Reserve", Line: n}
 		if m := linkRe.FindStringSubmatch(e.Name); m != nil {
 			e.Name, e.Published = m[1], true
 		}
-		for _, p := range splitTop(cells[2]) {
-			e.Inspired = append(e.Inspired, p)
-		}
-		for _, a := range splitTop(cells[3]) {
-			app := App{Name: a}
-			if i := strings.Index(a, " ("); i > 0 && strings.HasSuffix(a, ")") {
-				app = App{Name: a[:i], License: a[i+2 : len(a)-1]}
+		for _, br := range strings.Split(cells[2], ",") {
+			if br = strings.TrimSpace(br); br != "" {
+				e.Brands = append(e.Brands, br)
 			}
-			e.Apps = append(e.Apps, app)
-		}
-		if m := generalRe.FindStringSubmatch(cells[4]); m != nil {
-			e.Generalizes = m[1]
 		}
 		l.Entries = append(l.Entries, e)
 	}
 	return l, sc.Err()
 }
 
-// splitTop splits on commas outside parentheses.
-func splitTop(s string) []string {
-	var out []string
-	depth, start := 0, 0
-	for i, c := range s {
-		switch c {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case ',':
-			if depth == 0 {
-				out = append(out, strings.TrimSpace(s[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	if last := strings.TrimSpace(s[start:]); last != "" {
-		out = append(out, last)
-	}
-	return out
-}
-
-// Planned returns the entries that are not spares, in order of work.
-func (l List) Planned() []Entry {
+// Ranked returns the entries that count toward the 100, by rank.
+func (l List) Ranked() []Entry {
 	var out []Entry
 	for _, e := range l.Entries {
 		if !e.Reserve {
 			out = append(out, e)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Order < out[j].Order })
+	sort.Slice(out, func(i, j int) bool { return out[i].Rank < out[j].Rank })
 	return out
 }
 
-// Brands returns every product and app named in the list, reserve included (CAT-8).
+// Brands returns every product named in the list, reserve included (CAT-7).
 func (l List) Brands() []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, e := range l.Entries {
-		names := append([]string{}, e.Inspired...)
-		for _, a := range e.Apps {
-			names = append(names, a.Name)
-		}
-		for _, b := range names {
+		for _, b := range e.Brands {
 			if !seen[b] {
 				seen[b] = true
 				out = append(out, b)
@@ -149,40 +122,36 @@ func (l List) Brands() []string {
 	return out
 }
 
-// CheckList returns problems with the list against CAT-1; registered holds the
-// names in registry/names.json.
+// CheckList returns problems with the list against CAT-1 and CAT-7; registered
+// holds the names in registry/names.json.
 func CheckList(l List, registered map[string]bool) []string {
 	var out []string
 	bad := func(e Entry, f string, a ...any) {
 		out = append(out, fmt.Sprintf("line %d (%s): %s", e.Line, e.Name, fmt.Sprintf(f, a...)))
 	}
-	if n := len(l.Planned()); n < MinEntries || n > MaxEntries {
-		out = append(out, fmt.Sprintf("%d planned entries, want %d–%d", n, MinEntries, MaxEntries))
+	ranked := l.Ranked()
+	if len(ranked) != Size {
+		out = append(out, fmt.Sprintf("%d ranked entries, want %d", len(ranked), Size))
 	}
-	orders := map[int]bool{}
+	ranks := map[int]bool{}
 	names := map[string]bool{}
 	brands := l.Brands()
 	for _, e := range l.Entries {
-		if e.Order < 1 || orders[e.Order] {
-			bad(e, "order %d is not positive or is used twice", e.Order)
+		if !e.Reserve {
+			if e.Rank < 1 || e.Rank > Size || ranks[e.Rank] {
+				bad(e, "rank %d is outside 1..%d or used twice", e.Rank, Size)
+			}
+			ranks[e.Rank] = true
 		}
-		orders[e.Order] = true
 		if !nameRe.MatchString(e.Name) || names[e.Name] {
 			bad(e, "name is not [a-z0-9-] or is used twice")
 		}
 		names[e.Name] = true
-		if len(e.Inspired) == 0 || e.Group == "" {
+		if len(e.Brands) == 0 || e.Does == "" || e.Alternatives == "" || e.Category == "" {
 			bad(e, "a field is empty")
 		}
-		if len(e.Apps) < 2 || len(e.Apps) > 4 {
-			bad(e, "%d apps, want 2–4", len(e.Apps))
-		}
-		full := "@specfork/" + e.Name
-		if e.Generalizes != "" && e.Generalizes != full {
-			bad(e, "generalizes %s, which is not the same name", e.Generalizes)
-		}
-		if reg := registered[full]; reg != (e.Published || e.Generalizes != "") {
-			bad(e, "registered=%v but neither generalized nor linked as published", reg)
+		if reg := registered["@specfork/"+e.Name]; reg != e.Published {
+			bad(e, "registered=%v but published=%v", reg, e.Published)
 		}
 		for _, b := range brands {
 			if containsBrand(e.Name, b) {
@@ -190,19 +159,40 @@ func CheckList(l List, registered map[string]bool) []string {
 			}
 		}
 	}
+	byName := map[string]Entry{}
+	for _, e := range ranked {
+		byName[e.Name] = e
+	}
+	for _, b := range l.Batches {
+		if b.From != 10*b.N-9 || b.To != 10*b.N {
+			out = append(out, fmt.Sprintf("line %d: batch %d must hold ranks %d–%d", b.Line, b.N, 10*b.N-9, 10*b.N))
+		}
+		for _, n := range b.Names {
+			if e, ok := byName[n]; !ok || e.Rank < b.From || e.Rank > b.To {
+				out = append(out, fmt.Sprintf("line %d: %s is not ranked %d–%d", b.Line, n, b.From, b.To))
+			}
+		}
+	}
+	if len(ranked) == Size && len(l.Batches) != Size/10 {
+		out = append(out, fmt.Sprintf("%d batches listed, want %d", len(l.Batches), Size/10))
+	}
 	return out
 }
 
 // ordinaryWords are product names that are also everyday words: they count only
-// when capitalised, and in a spec's body they are left to review (CAT-8).
+// when capitalised, and in a spec's body they are left to review (CAT-7).
 var ordinaryWords = map[string]bool{
-	"AFFiNE": true, "Asana": true, "Bruno": true, "Confluence": true, "Discord": true, "Doodle": true,
-	"Gemini": true, "Ghost": true, "Insomnia": true, "Intercom": true, "Linear": true, "Looker": true,
-	"Make": true, "Memos": true, "Notion": true, "Obsidian": true, "Plane": true, "Plausible": true,
-	"Postman": true, "Slack": true, "Tableau": true, "Taiga": true, "Twenty": true, "Umami": true,
+	"Amplitude": true, "Beamer": true, "Buffer": true, "Canny": true, "Circle": true, "Clue": true,
+	"Coda": true, "Confluence": true, "Day One": true, "Deputy": true, "Discord": true, "Doodle": true,
+	"Doppler": true, "Empower": true, "Flo": true, "Gemini": true, "Greenhouse": true, "Harvest": true,
+	"Headway": true, "Homebase": true, "Lever": true, "Lightspeed": true, "Loom": true, "Looker": true,
+	"Make": true, "Notion": true, "Obsidian": true, "Outlook": true, "Paprika": true, "Perplexity": true,
+	"Pinboard": true, "Pitch": true, "Pocket": true, "Postman": true, "Retool": true, "Robin": true,
+	"Slab": true, "Slack": true, "Superhuman": true, "Tableau": true, "Teachable": true,
+	"Transistor": true, "When I Work": true, "Whisk": true, "Workable": true, "Zoom": true, "inFlow": true,
 }
 
-// stackWords name languages, frameworks, databases and vendors (CAT-8).
+// stackWords name languages, frameworks, databases and vendors (CAT-9).
 var stackWords = []string{
 	"React", "Vue", "Angular", "Svelte", "Next.js", "Nuxt", "Django", "Laravel", "Rails",
 	"Spring Boot", "Node.js", "Deno", "PostgreSQL", "Postgres", "MySQL", "SQLite", "MongoDB",
@@ -240,39 +230,9 @@ func isWordByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// section returns the lines under "## title" up to the next "## " heading, and
-// the body without them.
-func section(lines []string, title string) (in, rest []string) {
-	inside := false
-	for _, l := range lines {
-		if strings.HasPrefix(l, "## ") {
-			inside = strings.TrimSpace(l[3:]) == title
-		}
-		if inside {
-			in = append(in, l)
-		} else {
-			rest = append(rest, l)
-		}
-	}
-	return in, rest
-}
-
-// tableRows returns the cells of each table row in lines, header first.
-func tableRows(lines []string) [][]string {
-	var out [][]string
-	for _, l := range lines {
-		cells := spec.SplitRow(l)
-		if len(cells) < 2 || strings.HasPrefix(cells[0], "-") {
-			continue
-		}
-		out = append(out, cells)
-	}
-	return out
-}
-
 // CheckDraft returns problems with one draft in catalog/drafts/<name>
-// (CAT-4, CAT-8). known holds names a draft may require: registered ones and
-// the other drafts.
+// (CAT-4..9). known holds names a draft may require: registered ones and the
+// other drafts.
 func CheckDraft(dir string, l List, known map[string]bool) []string {
 	name := filepath.Base(dir)
 	var out []string
@@ -285,11 +245,12 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 		}
 	}
 	if entry == nil {
-		bad("not a planned entry in the list (CAT-10)")
+		bad("not a ranked entry in the list (CAT-4)")
 		return out
 	}
 	brands := l.Brands()
 
+	// CAT-8: Markdown only; CAT-7: no product in file names.
 	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -300,7 +261,7 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 		}
 		for _, b := range brands {
 			if containsBrand(rel, b) {
-				bad("file name %s names %q (CAT-8)", rel, b)
+				bad("file name %s names %q (CAT-7)", rel, b)
 			}
 		}
 		return nil
@@ -313,7 +274,7 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 	}
 	for _, i := range append(spec.Lint(r), spec.LintCheap(r)...) {
 		if !i.Warning {
-			bad("lint: %s (CAT-8)", i)
+			bad("lint: %s (CAT-5)", i)
 		}
 	}
 	fm, err := spec.ParseFrontMatter(r.Readme)
@@ -321,80 +282,33 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 		return out // reported by lint
 	}
 	if fm.Name != "@specfork/"+name {
-		bad("front matter name %q, want @specfork/%s (CAT-8)", fm.Name, name)
+		bad("front matter name %q, want @specfork/%s (CAT-5)", fm.Name, name)
 	}
 	if fm.License != "CC-BY-4.0" {
-		bad("license %q, want CC-BY-4.0 (CAT-8)", fm.License)
+		bad("license %q, want CC-BY-4.0 (CAT-5)", fm.License)
 	}
-	if fm.DerivedFrom == nil || fm.DerivedFrom.Repo == "" {
-		bad("no derived_from naming the main source (CAT-8)")
+	if fm.DerivedFrom != nil {
+		bad("has derived_from (CAT-5)")
 	}
 	for req := range fm.Requires {
 		if !known[req] {
-			bad("requires %s, which is neither published nor drafted (CAT-8)", req)
+			bad("requires %s, which is neither published nor drafted (CAT-5)", req)
 		}
 	}
 	for _, b := range brands {
 		for _, f := range append([]string{fm.Summary}, fm.Tags...) {
 			if containsBrand(f, b) {
-				bad("summary or tag %q names %q (CAT-8)", f, b)
+				bad("summary or tag %q names %q (CAT-7)", f, b)
 			}
 		}
 	}
 
+	// CAT-6: one inspired-by line naming this entry's products, then the note.
 	_, body, _ := spec.SplitFrontMatter(r.Readme)
 	lines := strings.Split(string(body), "\n")
-	if !strings.Contains(string(body), "not affiliated") || !strings.Contains(string(body), "endorsed") {
-		bad("README doesn't say it is not affiliated with or endorsed by the apps' owners (CAT-8)")
-	}
-
-	apps := map[string]bool{}
-	for _, a := range entry.Apps {
-		apps[a.Name] = true
-	}
-	sources, lines := section(lines, "Sources")
-	rows := tableRows(sources)
-	if len(rows) == 0 || strings.Join(rows[0], "|") != "App|Repo|Commit|Licence" {
-		bad("no `## Sources` table `App | Repo | Commit | Licence` (CAT-8)")
-	} else {
-		seen := map[string]bool{}
-		for _, row := range rows[1:] {
-			seen[row[0]] = true
-			if !apps[row[0]] {
-				bad("Sources lists %q, not in its list entry (CAT-8)", row[0])
-			}
-		}
-		for a := range apps {
-			if !seen[a] {
-				bad("Sources is missing %q (CAT-8)", a)
-			}
-		}
-	}
-
-	prefixes := map[string]bool{"out": true}
-	for _, a := range r.Areas {
-		prefixes[a.Prefix] = true
-	}
-	features, lines := section(lines, "Features")
-	rows = tableRows(features)
-	if len(rows) < 2 || len(rows[0]) < 3 || rows[0][0] != "Feature" || rows[0][1] != "Area" {
-		bad("no `## Features` table `Feature | Area | <apps>` (CAT-4)")
-	} else {
-		for _, a := range rows[0][2:] {
-			if !apps[a] {
-				bad("Features column %q is not an app of its list entry (CAT-4)", a)
-			}
-		}
-		for _, row := range rows[1:] {
-			if !prefixes[row[1]] {
-				bad("feature %q is in area %q, which doesn't exist (use a prefix or out) (CAT-4)", row[0], row[1])
-			}
-		}
-	}
-
 	var rest []string
 	inspired := 0
-	for _, line := range lines {
+	for i, line := range lines {
 		m := inspireRe.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
 			rest = append(rest, line)
@@ -402,15 +316,25 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 		}
 		inspired++
 		for _, p := range strings.Split(strings.ReplaceAll(m[1], " and ", ", "), ", ") {
-			if !contains(entry.Inspired, strings.TrimSpace(p)) {
-				bad("inspired-by names %q, not in its list entry (CAT-8)", p)
+			if !contains(entry.Brands, strings.TrimSpace(p)) {
+				bad("inspired-by names %q, not in its list entry (CAT-6)", p)
 			}
+		}
+		next := ""
+		for _, n := range lines[i+1:] {
+			if next = strings.TrimSpace(n); next != "" {
+				break
+			}
+		}
+		if !strings.Contains(next, "not affiliated") || !strings.Contains(next, "endorsed") {
+			bad("no not-affiliated note after the inspired-by line (CAT-6)")
 		}
 	}
 	if inspired != 1 {
-		bad("%d inspired-by lines, want 1 (CAT-8)", inspired)
+		bad("%d inspired-by lines, want 1 (CAT-6)", inspired)
 	}
 
+	// CAT-7 and CAT-9 over the README body and every area.
 	texts := map[string]string{"README.md": strings.Join(rest, "\n")}
 	for _, a := range r.Areas {
 		texts[a.File] = a.Raw
@@ -418,12 +342,12 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 	for file, t := range texts {
 		for _, b := range brands {
 			if !ordinaryWords[b] && containsBrand(t, b) {
-				bad("%s names %q (CAT-8)", file, b)
+				bad("%s names %q (CAT-7)", file, b)
 			}
 		}
 		for _, w := range stackWords {
 			if wordIn(t, w) {
-				bad("%s names %q (CAT-8)", file, w)
+				bad("%s names %q (CAT-9)", file, w)
 			}
 		}
 	}
