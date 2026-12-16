@@ -64,9 +64,8 @@ type GetOut struct {
 }
 
 type ResolveIn struct {
-	Name  string   `json:"name" jsonschema:"spec name, e.g. @specfork/scheduling"`
-	Range string   `json:"range,omitempty" jsonschema:"version range like ^0.1 or 0.1.0, or head; default latest"`
-	Areas []string `json:"areas,omitempty" jsonschema:"only these areas of the spec (area prefixes, or core for all core areas) plus what they need; default all"`
+	Name  string `json:"name" jsonschema:"spec name, e.g. @specfork/scheduling"`
+	Range string `json:"range,omitempty" jsonschema:"version range like ^0.1 or 0.1.0, or head; default latest"`
 }
 
 // New builds the server.
@@ -115,7 +114,7 @@ func New(d Deps) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			b, err := resolve.BuildAreas(sel, d.Fetcher, in.Areas)
+			b, err := resolve.Build(sel, d.Fetcher)
 			if err != nil {
 				return nil, nil, err
 			}

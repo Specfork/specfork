@@ -30,16 +30,6 @@ Each area file has a title, `**Status:**` and `**Prefix:**`, a short purpose, an
 
 One testable rule per row. `Verified by` is an acceptance check that doesn't depend on a stack: inputs and the expected outcome.
 
-### Optional parts
-
-A spec can mark areas as optional modules and say which areas each one needs, on the header line:
-
-```markdown
-**Status:** Draft · **Prefix:** THR · **Kind:** module · **Needs:** MSG
-```
-
-An area without `**Kind:**` is core. People can then take only part of the spec: `specfork resolve @you/chat --areas core,THR` bundles the core areas, threads, and everything they need; the bundle says which areas were left out.
-
 ## 2. Check it
 
 ```bash

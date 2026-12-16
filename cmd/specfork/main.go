@@ -61,7 +61,7 @@ const usage = `specfork: find, compose and build from app specs
 
   specfork search <query> [--json]          find specs
   specfork info <name>[@version] [--json]   versions, requires, implementations
-  specfork resolve <name>[@range] [--out dir] [--update] [--areas core,PREFIX,...]
+  specfork resolve <name>[@range] [--out dir] [--update]
                                            write the bundle and specfork.lock
   specfork add <name>[@range] [...]         same as resolve
   specfork lint [dir] [--cheap]             check a spec repo (--cheap: also the cheap-buildable profile)
@@ -239,7 +239,6 @@ func (a *app) resolve(args []string) error {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
 	out := fs.String("out", "specfork-bundle", "")
 	update := fs.Bool("update", false, "")
-	areas := fs.String("areas", "", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -268,15 +267,7 @@ func (a *app) resolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	var want []string
-	if *areas != "" {
-		want = strings.Split(*areas, ",")
-	}
-	b, err := resolve.BuildAreas(sel, a.fetcher, want)
-	var unknown *spec.UnknownAreasError
-	if errors.As(err, &unknown) {
-		return usageError{unknown.Error()}
-	}
+	b, err := resolve.Build(sel, a.fetcher)
 	if err != nil {
 		return netError{err}
 	}
