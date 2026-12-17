@@ -100,19 +100,25 @@ func TestCatalogListChecks(t *testing.T) {
 	}
 }
 
-// CAT-4..9: every committed draft.
+// CAT-4..9: every committed draft and base.
 func TestCatalogDrafts(t *testing.T) {
 	l, reg := load(t)
 	dirs, _ := filepath.Glob(filepath.Join(root, "catalog", "drafts", "*"))
+	bases, _ := filepath.Glob(filepath.Join(root, "catalog", "bases", "*"))
 	known := map[string]bool{}
 	for n := range reg {
 		known[n] = true
 	}
-	for _, d := range dirs {
+	for _, d := range append(dirs, bases...) {
 		known["@specfork/"+filepath.Base(d)] = true
 	}
 	for _, d := range dirs {
 		for _, p := range CheckDraft(d, l, known) {
+			t.Error(p)
+		}
+	}
+	for _, d := range bases {
+		for _, p := range CheckBase(d, l, known) {
 			t.Error(p)
 		}
 	}
@@ -210,6 +216,20 @@ func TestCatalogDraftChecks(t *testing.T) {
 				t.Errorf("want %q in:\n%s", c.want, got)
 			}
 		})
+	}
+	base := strings.Replace(draftReadme, "Inspired by apps like Trello.\n", "", 1)
+	if p := CheckBase(writeDraft(t, base, draftArea, nil), l, known); !strings.Contains(strings.Join(p, "\n"), "share a name") {
+		t.Errorf("base named like an entry accepted: %v", p)
+	}
+	payments := filepath.Join(t.TempDir(), "payments")
+	if err := os.Rename(writeDraft(t, strings.Replace(base, "kanban-board", "payments", 1), draftArea, nil), payments); err != nil {
+		t.Fatal(err)
+	}
+	if p := CheckBase(payments, l, known); len(p) > 0 {
+		t.Errorf("good base: %v", p)
+	}
+	if p := CheckBase(payments, l, map[string]bool{}); !strings.Contains(strings.Join(p, "\n"), "requires @specfork/auth") {
+		t.Errorf("unknown requires in a base accepted: %v", p)
 	}
 	other := filepath.Join(t.TempDir(), "spare")
 	os.MkdirAll(other, 0o755)

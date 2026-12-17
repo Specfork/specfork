@@ -235,19 +235,32 @@ func isWordByte(c byte) bool {
 // other drafts.
 func CheckDraft(dir string, l List, known map[string]bool) []string {
 	name := filepath.Base(dir)
-	var out []string
-	bad := func(f string, a ...any) { out = append(out, name+": "+fmt.Sprintf(f, a...)) }
-
-	var entry *Entry
 	for i, e := range l.Entries {
 		if e.Name == name && !e.Reserve {
-			entry = &l.Entries[i]
+			return check(dir, l, known, &l.Entries[i])
 		}
 	}
-	if entry == nil {
-		bad("not a ranked entry in the list (CAT-4)")
-		return out
+	return []string{name + ": not a ranked entry in the list (CAT-4)"}
+}
+
+// CheckBase returns problems with one base spec in catalog/bases/<name>, which a
+// batch adds when its drafts need a generic part (CAT-9): the draft checks, but
+// with no inspired-by line and no product named anywhere.
+func CheckBase(dir string, l List, known map[string]bool) []string {
+	name := filepath.Base(dir)
+	for _, e := range l.Entries {
+		if e.Name == name {
+			return []string{name + ": a base can't share a name with a list entry (CAT-9)"}
+		}
 	}
+	return check(dir, l, known, nil)
+}
+
+// check runs the draft checks; entry is nil for a base.
+func check(dir string, l List, known map[string]bool, entry *Entry) []string {
+	name := filepath.Base(dir)
+	var out []string
+	bad := func(f string, a ...any) { out = append(out, name+": "+fmt.Sprintf(f, a...)) }
 	brands := l.Brands()
 
 	// CAT-8: Markdown only; CAT-7: no product in file names.
@@ -315,6 +328,9 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 			continue
 		}
 		inspired++
+		if entry == nil {
+			continue
+		}
 		for _, p := range strings.Split(strings.ReplaceAll(m[1], " and ", ", "), ", ") {
 			if !contains(entry.Brands, strings.TrimSpace(p)) {
 				bad("inspired-by names %q, not in its list entry (CAT-6)", p)
@@ -330,7 +346,10 @@ func CheckDraft(dir string, l List, known map[string]bool) []string {
 			bad("no not-affiliated note after the inspired-by line (CAT-6)")
 		}
 	}
-	if inspired != 1 {
+	switch {
+	case entry == nil && inspired != 0:
+		bad("%d inspired-by lines, want 0 in a base (CAT-9)", inspired)
+	case entry != nil && inspired != 1:
 		bad("%d inspired-by lines, want 1 (CAT-6)", inspired)
 	}
 
