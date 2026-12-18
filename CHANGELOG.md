@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/Specfork/specfork/compare/v0.1.2...v0.1.3) (2026-12-18)
+
+
+### Features
+
+* **catalog:** 100 specs modeled on commercial apps ([#39](https://github.com/Specfork/specfork/issues/39)) ([cac95f7](https://github.com/Specfork/specfork/commit/cac95f750ca32435dfa30777996a31112799393e))
+
 ## [0.1.2](https://github.com/Specfork/specfork/compare/v0.1.1...v0.1.2) (2026-11-01)
 
 
