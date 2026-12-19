@@ -1,4 +1,4 @@
-# Synced from MajidBabaeifar/ci@f88c443ce6ac .github/workflows/deploy.yml; edit there, not here.
+# Synced from MajidBabaeifar/ci@ce3d0e233a3a .github/workflows/deploy.yml; edit there, not here.
 # CI-10 (infra DEP-13..21): deploy one commit to the owner's VPS and record it as a GitHub Deployment.
 # Called after app-image.yml on main (no deployment_id: creates one), and from an app's `on: deployment`
 # job (deployment_id: reports on that one).
@@ -19,13 +19,15 @@ on:
         description: Deployment to report on; empty creates one for github.sha
         type: string
         default: ""
+    # CI-13: the job reads these from the repo's `production` environment, which only `main` may use;
+    # a caller passing them is still accepted while repos move over.
     secrets:
       TS_OAUTH_CLIENT_ID:
-        required: true
+        required: false
       TS_OAUTH_SECRET:
-        required: true
+        required: false
       DEPLOY_SSH_KEY:
-        required: true
+        required: false
 
 permissions: {}
 
@@ -37,6 +39,11 @@ jobs:
   deploy:
     name: "Deploy: commit to the VPS"
     runs-on: ubuntu-24.04
+    # CI-13: environment secrets, gated by the environment's branch policy; no GitHub deployment of its own,
+    # since the job creates and reports on its own Deployment.
+    environment:
+      name: production
+      deployment: false
     permissions:
       contents: read
       deployments: write
