@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -43,6 +44,9 @@ var (
 type Repo struct {
 	Readme []byte
 	Areas  []Area
+	// Checks and Models hold checks/*.yaml and models/*.qnt by repo path (FMT-19, FMT-20).
+	Checks map[string][]byte
+	Models map[string][]byte
 }
 
 // LoadDir reads README.md and specs/*.md from dir.
@@ -65,6 +69,17 @@ func LoadDir(dir string) (Repo, error) {
 			return r, err
 		}
 		r.Areas = append(r.Areas, ParseArea("specs/"+base, c))
+	}
+	r.Checks, r.Models = map[string][]byte{}, map[string][]byte{}
+	for into, pattern := range map[*map[string][]byte]string{&r.Checks: "checks/*.yaml", &r.Models: "models/*.qnt"} {
+		files, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
+		for _, f := range files {
+			c, err := os.ReadFile(f)
+			if err != nil {
+				return r, err
+			}
+			(*into)[path.Join(path.Dir(pattern), filepath.Base(f))] = c
+		}
 	}
 	return r, nil
 }
@@ -152,7 +167,7 @@ func Lint(r Repo) []Issue {
 			}
 		}
 	}
-	return out
+	return append(out, LintExtras(r)...)
 }
 
 func lintFrontMatter(fm FrontMatter, add func(rule, msg string, warn bool)) {
@@ -204,6 +219,19 @@ func lintFrontMatter(fm FrontMatter, add func(rule, msg string, warn bool)) {
 		}
 		if strings.TrimSpace(v) == "" {
 			add("FMT-2", "overrides "+id+": empty value", false)
+		}
+	}
+	for name, opts := range fm.Options {
+		if _, ok := fm.Requires[name]; !NameRe.MatchString(name) {
+			add("CMP-11", fmt.Sprintf("options: bad name %q", name), false)
+		} else if !ok {
+			// Transitive requires can't be seen offline; resolve checks them.
+			add("CMP-11", fmt.Sprintf("options: %s is not in requires; allowed only if a required spec requires it", name), true)
+		}
+		for o := range opts {
+			if !OptionNameRe.MatchString(o) {
+				add("CMP-11", fmt.Sprintf("options %s: bad option name %q", name, o), false)
+			}
 		}
 	}
 	if len(fm.Tags) > 5 {
