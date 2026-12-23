@@ -48,6 +48,17 @@ Specs precise enough for small, cheap models to build are easier to choose and t
 
 This is a mechanical check. Whether a cheap model really builds the spec is measured separately: once builds are recorded, the site and `specfork info` show `builds with: <tier>` (the cheapest model tier that got every acceptance check green, with its cost), or `not yet measured`. Results belong to one version, so a new version starts unmeasured.
 
+### Optional: options, invariants and runnable checks
+
+A spec can go further, so that a program, not only a reader, can tell whether a build is right.
+
+- **Options.** Give an area a `## Options` table (`Option | Question | Values | Default`) and start a requirement that applies only under some answer with a tag: `` `[2fa: on]` ``. Whoever builds chooses with `specfork resolve <name> --set <name>:2fa=off`; the bundle then holds only the requirements that apply.
+- **Invariants.** A `## Invariants` table (`ID | Always true | Attacked by`) states what no sequence of actions may break, like "a team always has an owner".
+- **Scenarios.** List the actions of the area in a `## Operations` table and write scenarios in `checks/<area>.yaml`. `specfork check --driver "<command>"` plays them against a build through a small driver program and reports which requirements hold.
+- **Models.** For an area with real state, `models/<area>.qnt` is a [Quint](https://quint-lang.org) model; `specfork model` searches it for a sequence of actions that breaks an invariant.
+
+`specfork lint` checks whatever of this a spec has. `specfork lint --runnable .` also requires that every requirement and invariant is covered by a scenario under every combination of option values, or is marked `inspect:` for a reviewer. The exact shapes are in [format.md](https://github.com/Specfork/specfork/blob/main/specs/format.md) (FMT-15 to FMT-21).
+
 ## 3. Release it
 
 Add the topic `specfork` to the repo, then tag a version:

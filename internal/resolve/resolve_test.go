@@ -103,7 +103,7 @@ func build(t *testing.T, f *fx, root string) (*Bundle, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Build(sel, f.dir)
+	return Build(sel, f.dir, BuildOptions{})
 }
 
 // CMP-4
@@ -157,7 +157,7 @@ func TestLockfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lock := sel.Lock()
+	lock := sel.Lock(nil)
 	p := filepath.Join(t.TempDir(), "specfork.lock")
 	if err := WriteLock(p, lock); err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestBundleLayoutAndRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"BUNDLE.md", "x/auth/README.md", "x/auth/specs/a.md", "x/app/README.md", "x/app/specs/a.md"}
+	want := []string{"BUNDLE.md", "x/auth/README.md", "x/auth/specs/a.md", "x/app/README.md", "x/app/specs/a.md", "bundle.json"}
 	if strings.Join(b.Paths, ",") != strings.Join(want, ",") {
 		t.Fatalf("paths %v", b.Paths)
 	}

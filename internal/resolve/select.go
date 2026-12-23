@@ -49,6 +49,8 @@ type LockEntry struct {
 	Version string `json:"version"`
 	SHA     string `json:"sha"`
 	Repo    string `json:"repo"`
+	// Options are the chosen option values, defaults written out (CMP-13).
+	Options map[string]OptValue `json:"options,omitempty"`
 }
 
 // ReadLock reads a lock file; a missing file is not an error.
@@ -67,13 +69,27 @@ func ReadLock(path string) (*Lock, error) {
 	return &l, nil
 }
 
-// Lock builds the lock for a selection.
-func (s *Selection) Lock() *Lock {
+// Lock builds the lock for a selection and the options it was built with.
+func (s *Selection) Lock(opts Options) *Lock {
 	l := &Lock{Root: s.Root, Specs: map[string]LockEntry{}}
 	for _, n := range s.Order {
-		l.Specs[n.Name] = LockEntry{Version: n.Version.String(), SHA: n.SHA, Repo: n.Repo}
+		l.Specs[n.Name] = LockEntry{Version: n.Version.String(), SHA: n.SHA, Repo: n.Repo, Options: opts[n.Name]}
 	}
 	return l
+}
+
+// LockedOptions returns the options a lock remembers.
+func (l *Lock) LockedOptions() Options {
+	out := Options{}
+	if l == nil {
+		return out
+	}
+	for name, e := range l.Specs {
+		if len(e.Options) > 0 {
+			out[name] = e.Options
+		}
+	}
+	return out
 }
 
 // WriteLock writes the lock as indented JSON.

@@ -21,10 +21,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/specfork/specfork/internal/check"
 	"github.com/specfork/specfork/internal/crawl"
 	"github.com/specfork/specfork/internal/ghapi"
 	"github.com/specfork/specfork/internal/index"
 	"github.com/specfork/specfork/internal/mcpserver"
+	"github.com/specfork/specfork/internal/model"
 	"github.com/specfork/specfork/internal/registry"
 	"github.com/specfork/specfork/internal/resolve"
 	"github.com/specfork/specfork/internal/scores"
@@ -61,10 +63,13 @@ const usage = `specfork: find, compose and build from app specs
 
   specfork search <query> [--json]          find specs
   specfork info <name>[@version] [--json]   versions, requires, implementations
-  specfork resolve <name>[@range] [--out dir] [--update]
+  specfork resolve <name>[@range] [--out dir] [--update] [--set <spec>:<option>=<value>]
                                            write the bundle and specfork.lock
   specfork add <name>[@range] [...]         same as resolve
-  specfork lint [dir] [--cheap]             check a spec repo (--cheap: also the cheap-buildable profile)
+  specfork lint [dir] [--cheap|--runnable]  check a spec repo (--cheap: also the cheap-buildable profile;
+                                           --runnable: also that every requirement has a scenario)
+  specfork check [bundle] --driver "<cmd>"  play the bundle's scenarios against a build
+  specfork model [dir]                      search a spec's models for a broken invariant (needs quint)
   specfork mcp                              MCP server on stdio
   specfork serve                            hosted MCP server and API (config from env, see specs/api.md)
   specfork version                          also --version
@@ -106,6 +111,10 @@ func (a *app) run(args []string) int {
 		err = a.resolve(args[1:])
 	case "lint":
 		err = a.lint(args[1:])
+	case "check":
+		err = a.check(args[1:])
+	case "model":
+		err = a.model(args[1:])
 	case "mcp":
 		err = a.mcp()
 	case "serve":
@@ -228,6 +237,21 @@ func (a *app) info(args []string) error {
 	if err != nil {
 		return err
 	}
+	// CLI-18: options live in the area files, not in the index.
+	sp, _ := ix.Find(name)
+	for _, f := range out.Areas {
+		b, err := a.fetcher.File(sp.Repo, out.SHA, f)
+		if err != nil {
+			return netError{err}
+		}
+		for _, o := range spec.ParseArea(f, b).Options {
+			kind := "one of"
+			if o.Many {
+				kind = "any of"
+			}
+			out.Options = append(out.Options, mcpserver.OptionInfo{Option: o.Name, Question: o.Question, Kind: kind, Values: o.Values, Default: o.Default})
+		}
+	}
 	if *asJSON {
 		return json.NewEncoder(a.stdout).Encode(out)
 	}
@@ -235,10 +259,18 @@ func (a *app) info(args []string) error {
 	return nil
 }
 
+// multi collects a flag given several times.
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, " ") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
 func (a *app) resolve(args []string) error {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
 	out := fs.String("out", "specfork-bundle", "")
 	update := fs.Bool("update", false, "")
+	var set multi
+	fs.Var(&set, "set", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -251,30 +283,39 @@ func (a *app) resolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	var lock *resolve.Lock
-	if !*update {
-		if lock, err = resolve.ReadLock("specfork.lock"); err != nil {
-			return err
-		}
-		if lock != nil && lock.Root != name {
-			lock = nil
-		}
-		if lock != nil && rng != "" {
-			return usageError{"specfork.lock pins " + name + "; drop the range or pass --update"}
-		}
+	lock, err := resolve.ReadLock("specfork.lock")
+	if err != nil {
+		return err
+	}
+	if lock != nil && lock.Root != name {
+		lock = nil
+	}
+	locked := lock.LockedOptions() // CMP-13: --update moves versions, not choices
+	if *update {
+		lock = nil
+	}
+	if lock != nil && rng != "" {
+		return usageError{"specfork.lock pins " + name + "; drop the range or pass --update"}
 	}
 	sel, err := resolve.Select(ix, name, rng, lock)
 	if err != nil {
 		return err
 	}
-	b, err := resolve.Build(sel, a.fetcher)
-	if err != nil {
+	b, err := resolve.Build(sel, a.fetcher, resolve.BuildOptions{Set: set, Locked: locked})
+	var oe *resolve.OptionError
+	var fe *resolve.FetchError
+	switch {
+	case errors.As(err, &oe):
+		return usageError{err.Error()}
+	case errors.As(err, &fe):
 		return netError{err}
+	case err != nil:
+		return err
 	}
 	if err := b.Write(*out); err != nil {
 		return err
 	}
-	if err := resolve.WriteLock("specfork.lock", sel.Lock()); err != nil {
+	if err := resolve.WriteLock("specfork.lock", sel.Lock(b.Options)); err != nil {
 		return err
 	}
 	for _, n := range sel.Order {
@@ -294,6 +335,7 @@ func short(s string) string {
 func (a *app) lint(args []string) error {
 	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
 	cheap := fs.Bool("cheap", false, "")
+	runnable := fs.Bool("runnable", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -310,8 +352,17 @@ func (a *app) lint(args []string) error {
 		return err
 	}
 	issues := spec.Lint(r)
-	if *cheap {
+	if *cheap || *runnable {
 		issues = append(issues, spec.LintCheap(r)...)
+	}
+	if *runnable { // CLI-21
+		for i := 0; i < len(issues); i++ {
+			if issues[i].Rule == "FMT-17" { // reported again below, as an error
+				issues = append(issues[:i], issues[i+1:]...)
+				i--
+			}
+		}
+		issues = append(issues, spec.LintRunnable(r)...)
 	}
 	errs := 0
 	for _, i := range issues {
@@ -325,6 +376,79 @@ func (a *app) lint(args []string) error {
 		return failure{}
 	}
 	fmt.Fprintln(a.stderr, "ok")
+	return nil
+}
+
+// check plays a bundle's scenarios against a build (CLI-19).
+func (a *app) check(args []string) error {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	driver := fs.String("driver", "", "")
+	out := fs.String("out", "specfork-check.json", "")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	dir := "specfork-bundle"
+	if len(pos) > 1 {
+		return usageError{"check takes at most one bundle directory"}
+	}
+	if len(pos) == 1 {
+		dir = pos[0]
+	}
+	if strings.TrimSpace(*driver) == "" {
+		return usageError{"check needs --driver \"<command>\": the program that performs each step on your build"}
+	}
+	b, err := check.Load(dir)
+	if err != nil {
+		return usageError{err.Error()}
+	}
+	if len(b.Scenarios) == 0 {
+		fmt.Fprintf(a.stderr, "%s has no scenarios (checks/*.yaml): nothing to check\n", dir)
+		return failure{}
+	}
+	rec, err := check.Run(b, *driver, a.stdout, time.Now())
+	if errors.Is(err, check.ErrDriver) {
+		return netError{err} // exit 3
+	}
+	if err != nil {
+		return err
+	}
+	j, _ := json.MarshalIndent(rec, "", "  ")
+	if err := os.WriteFile(*out, append(j, '\n'), 0o644); err != nil {
+		return err
+	}
+	if rec.Failed() {
+		return failure{}
+	}
+	return nil
+}
+
+// model searches a spec repo's Quint models for a broken invariant (CLI-20).
+func (a *app) model(args []string) error {
+	fs := flag.NewFlagSet("model", flag.ContinueOnError)
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	dir := "."
+	if len(pos) > 1 {
+		return usageError{"model takes at most one directory"}
+	}
+	if len(pos) == 1 {
+		dir = pos[0]
+	}
+	results, err := model.Run(dir, a.stdout)
+	if errors.Is(err, model.ErrNoQuint) {
+		return netError{err} // exit 3
+	}
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		if !r.Holds {
+			return failure{}
+		}
+	}
 	return nil
 }
 

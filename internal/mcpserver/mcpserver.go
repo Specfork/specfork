@@ -61,6 +61,17 @@ type GetOut struct {
 	Implementations []index.Impl      `json:"implementations"`
 	DerivedFrom     *spec.DerivedFrom `json:"derived_from,omitempty"`
 	BuildsWith      *index.BuildsWith `json:"builds_with"`
+	// Options is filled by `specfork info` (CLI-18).
+	Options []OptionInfo `json:"options,omitempty"`
+}
+
+// OptionInfo is one choice a spec offers (FMT-15).
+type OptionInfo struct {
+	Option   string   `json:"option"`
+	Question string   `json:"question"`
+	Kind     string   `json:"kind"`
+	Values   []string `json:"values"`
+	Default  []string `json:"default"`
 }
 
 type ResolveIn struct {
@@ -114,7 +125,7 @@ func New(d Deps) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			b, err := resolve.Build(sel, d.Fetcher)
+			b, err := resolve.Build(sel, d.Fetcher, resolve.BuildOptions{})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -181,6 +192,12 @@ func (g GetOut) Text() string {
 	fmt.Fprintf(&b, "requires:    %s\n", orNone(req))
 	fmt.Fprintf(&b, "required by: %s\n", orNone(g.RequiredBy))
 	fmt.Fprintf(&b, "areas:       %s\n", orNone(g.Areas))
+	if len(g.Options) > 0 {
+		b.WriteString("options (choose with --set " + g.Name + ":<option>=<value>):\n")
+		for _, o := range g.Options {
+			fmt.Fprintf(&b, "  %s  %s  %s: %s  (default %s)\n", o.Option, o.Question, o.Kind, strings.Join(o.Values, ", "), strings.Join(o.Default, ", "))
+		}
+	}
 	if len(g.Implementations) == 0 {
 		b.WriteString("implementations: none\n")
 	} else {
