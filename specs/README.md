@@ -11,12 +11,13 @@ Short but technical: interfaces, fields, formulas, limits. ~30 lines per spec.
 
 | Spec | Prefix | Covers |
 |---|---|---|
-| [format.md](format.md) | FMT | Spec repo layout, README front matter, versions, implementation repos |
+| [format.md](format.md) | FMT | Spec repo layout, README front matter, versions, implementation repos, options, invariants, scenarios, models |
 | [registry.md](registry.md) | REG | Scoped names, claims by PR, binding to repo/owner IDs, freezes |
 | [index.md](index.md) | IDX | Crawler, `index.json`, change detection, rate limits |
 | [site.md](site.md) | WEB | specfork.dev: catalogue, spec pages with content, docs, SEO |
-| [compose.md](compose.md) | CMP | `requires`, version selection, global IDs, overrides, lockfile, bundle |
-| [cli.md](cli.md) | CLI | `specfork search`, `info`, `resolve`, `lint` |
+| [compose.md](compose.md) | CMP | `requires`, version selection, options, global IDs, overrides, lockfile, bundle |
+| [cli.md](cli.md) | CLI | `specfork search`, `info`, `resolve`, `lint`, `check`, `model` |
+| [check.md](check.md) | CHK | Running a spec's scenarios against a build through a driver; the `checkable`, `model-checked` and `built` stamps |
 | [mcp.md](mcp.md) | MCP | MCP server for agents, usage counters |
 | [api.md](api.md) | API | `specfork serve` backend: GitHub sign-in, scores, one-click claims |
 | [extract.md](extract.md) | EXT | Seed pipeline: extract from open-source app, factor bases, rebuild, publish |
