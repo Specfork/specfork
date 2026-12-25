@@ -27,6 +27,8 @@ type Snapshot struct {
 	Requires  map[string]string `json:"requires,omitempty"`
 	Overrides map[string]string `json:"overrides,omitempty"`
 	Files     []string          `json:"files"`
+	// Checks lists checks/*.yaml, the scenario files (FMT-19, IDX-3).
+	Checks []string `json:"checks,omitempty"`
 }
 
 // Version is a tagged release.

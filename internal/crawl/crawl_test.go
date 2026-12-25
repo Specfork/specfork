@@ -95,7 +95,7 @@ func (f *fake) addSpec(id, owner int64, full, name, requires string, tags ...str
 	f.heads[full] = "head-" + full
 	for _, sha := range shas {
 		f.files[full+"@"+sha+"/README.md"] = readme
-		f.trees[full+"@"+sha] = []string{"README.md", "specs/a.md", "specs/_template.md", "specs/README.md", "other/x.md"}
+		f.trees[full+"@"+sha] = []string{"README.md", "specs/a.md", "specs/_template.md", "specs/README.md", "other/x.md", "checks/a.yaml", "checks/notes.txt"}
 	}
 	for _, t := range tags {
 		f.tags[full] = append(f.tags[full], ghapi.Tag{Name: t, SHA: t + "-sha"})
@@ -136,7 +136,7 @@ func TestFieldsRead(t *testing.T) {
 	if len(s.Versions) != 2 || s.Versions[0].Version != "0.2.0" || s.Versions[0].SHA != "v0.2.0-sha" {
 		t.Fatalf("versions %+v", s.Versions)
 	}
-	if strings.Join(s.Head.Files, ",") != "specs/a.md" || s.Head.Requires["@ann/b"] != "^0.1" {
+	if strings.Join(s.Head.Files, ",") != "specs/a.md" || strings.Join(s.Head.Checks, ",") != "checks/a.yaml" || s.Head.Requires["@ann/b"] != "^0.1" {
 		t.Fatalf("head %+v", s.Head)
 	}
 	if st.Read != 1 {

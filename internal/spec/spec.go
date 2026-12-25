@@ -44,6 +44,8 @@ type FrontMatter struct {
 	DerivedFrom *DerivedFrom      `yaml:"derived_from"`
 	Overrides   map[string]string `yaml:"overrides"`
 	Tags        []string          `yaml:"tags"`
+	// Options fixes options of required specs: name → option → value or list (CMP-11).
+	Options map[string]map[string]any `yaml:"options"`
 	// Implementation repos (FMT-8).
 	Implements string   `yaml:"implements"`
 	Stack      []string `yaml:"stack"`
@@ -54,7 +56,7 @@ type FrontMatter struct {
 
 var knownKeys = map[string]bool{
 	"specfork": true, "name": true, "summary": true, "license": true, "requires": true,
-	"base": true, "derived_from": true, "overrides": true, "tags": true,
+	"base": true, "derived_from": true, "overrides": true, "tags": true, "options": true,
 	"implements": true, "stack": true, "url": true,
 }
 
@@ -106,6 +108,9 @@ type Row struct {
 	Requirement string
 	VerifiedBy  string
 	Line        int
+	// Tags are the leading option tags of the requirement (FMT-16); Text is the rest.
+	Tags []Tag
+	Text string
 }
 
 // Area is one specs/*.md file.
@@ -117,6 +122,10 @@ type Area struct {
 	Rows   []Row
 	Header bool
 	Raw    string
+
+	Options    []Option
+	Invariants []Invariant
+	Operations []Operation
 }
 
 var (
@@ -174,6 +183,7 @@ func ParseArea(file string, content []byte) Area {
 			r := Row{ID: cells[0], Line: i + 1}
 			if len(cells) > 1 {
 				r.Requirement = cells[1]
+				r.Tags, r.Text = ParseTags(cells[1])
 			}
 			if len(cells) > 2 {
 				r.VerifiedBy = strings.Join(cells[2:], " | ")
@@ -181,11 +191,17 @@ func ParseArea(file string, content []byte) Area {
 			a.Rows = append(a.Rows, r)
 		}
 	}
+	a.parseExtras()
 	return a
 }
 
 // Removed reports whether a row is a dropped requirement (FMT-4).
 func (r Row) Removed() bool { return strings.HasPrefix(r.Requirement, "Removed") }
+
+// Inspect reports whether a reviewer, not a scenario, checks the row (FMT-21).
+func (r Row) Inspect() bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.VerifiedBy)), "inspect:")
+}
 
 // SplitNameVersion splits "@scope/name@1.2.3" (or "@scope/name@^1.2") into name and version.
 func SplitNameVersion(s string) (name, version string) {

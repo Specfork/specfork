@@ -258,8 +258,12 @@ func (c *crawler) snapshot(full, sha string) (spec.FrontMatter, index.Snapshot, 
 		if dir == "specs/" && strings.HasSuffix(file, ".md") && !strings.HasPrefix(file, "_") && file != "README.md" {
 			snap.Files = append(snap.Files, p)
 		}
+		if dir == "checks/" && strings.HasSuffix(file, ".yaml") {
+			snap.Checks = append(snap.Checks, p)
+		}
 	}
 	sort.Strings(snap.Files)
+	sort.Strings(snap.Checks)
 	return fm, snap, nil
 }
 
