@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.3](https://github.com/Specfork/specfork/compare/v0.1.2...v0.1.3) (2026-12-25)
+
+
+### Features
+
+* **catalog:** 100 specs modeled on commercial apps ([#39](https://github.com/Specfork/specfork/issues/39)) ([cac95f7](https://github.com/Specfork/specfork/commit/cac95f750ca32435dfa30777996a31112799393e))
+* **cli:** options, runnable lint, check runner, model check ([#44](https://github.com/Specfork/specfork/issues/44)) ([0fa6012](https://github.com/Specfork/specfork/commit/0fa60128cdd9a0506e1d3b676690032e48984643))
+
+
+### Bug Fixes
+
+* **deps:** Go 1.27.5 for image scan ([#42](https://github.com/Specfork/specfork/issues/42)) ([27fad2c](https://github.com/Specfork/specfork/commit/27fad2c934c6b4915c160ec476d58ccf1c211f67))
+
 ## [0.1.2](https://github.com/Specfork/specfork/compare/v0.1.1...v0.1.2) (2026-11-01)
 
 
